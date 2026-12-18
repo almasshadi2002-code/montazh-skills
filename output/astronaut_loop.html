@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Astronaut loop 9:16</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  body{display:flex;align-items:center;justify-content:center}
+  canvas{display:block;height:100vh;width:auto;max-width:100vw;aspect-ratio:9/16;object-fit:contain}
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+(() => {
+const W = 1080, H = 1920, LOOP = 6;          // 6 секундтық цикл
+const TAU = Math.PI * 2;
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+const ORANGE = '#ff8a1f', HOT = '#ffb15c', DEEP = '#ff5a00';
+
+// тұрақты кездейсоқ сандар (әр ашқанда бірдей)
+let seed = 20261218;
+const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+
+// ---------- 1-қабат: алыс жұлдыздар ----------
+const stars = Array.from({length: 340}, () => ({
+  x: rnd() * (W + 80) - 40, y: rnd() * (H + 80) - 40,
+  r: 0.5 + Math.pow(rnd(), 3) * 2.4,
+  a: 0.35 + rnd() * 0.6,
+  k: 1 + Math.floor(rnd() * 3),        // жыпылықтау жиілігі (бүтін сан — цикл үшін)
+  ph: rnd() * TAU,
+  warm: rnd() < 0.22
+}));
+
+// ---------- 2-қабат: Жер ----------
+const EARTH = {cx: 540, cy: 2540, R: 1180, tilt: -0.32};
+const SECTOR = TAU / 24;                       // 15° — бір цикл ішінде дәл бір сектор айналады
+const cityTemplate = Array.from({length: 26}, () => ({
+  lon: rnd() * SECTOR, lat: (-20 + rnd() * 85) * Math.PI / 180,
+  r: 1 + rnd() * 2.2, a: 0.4 + rnd() * 0.6
+}));
+
+// ---------- 3-қабат: жақын шаң ----------
+const dust = Array.from({length: 22}, () => ({
+  x: rnd() * W, y: rnd() * H, r: 3 + rnd() * 10,
+  a: 0.08 + rnd() * 0.22, ph: rnd() * TAU, amp: 10 + rnd() * 25
+}));
+
+function project(lat, lon) {
+  const x = Math.cos(lat) * Math.sin(lon);
+  const y = Math.sin(lat);
+  const z = Math.cos(lat) * Math.cos(lon);
+  const ca = Math.cos(EARTH.tilt), sa = Math.sin(EARTH.tilt);
+  const y2 = y * ca - z * sa, z2 = y * sa + z * ca;
+  return [EARTH.cx + EARTH.R * x, EARTH.cy - EARTH.R * y2, z2];
+}
+
+function glowStroke(path, color, width, blur) {
+  ctx.save();
+  ctx.strokeStyle = color; ctx.lineWidth = width;
+  ctx.shadowColor = color; ctx.shadowBlur = blur;
+  ctx.stroke(path);
+  ctx.restore();
+}
+
+// ---------- фон + жұлдыздар ----------
+function drawFar(p, ox, oy) {
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#04030a'); bg.addColorStop(0.55, '#0a0716'); bg.addColorStop(1, '#140a10');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  ctx.save(); ctx.translate(ox, oy);
+  // жұмсақ тұмандық
+  const neb = [[230, 420, 520, 'rgba(255,110,20,0.10)'], [880, 760, 460, 'rgba(255,70,10,0.07)'], [600, 1150, 700, 'rgba(120,40,140,0.08)']];
+  for (const [x, y, r, c] of neb) {
+    const breathe = 1 + 0.04 * Math.sin(TAU * p + x);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r * breathe);
+    g.addColorStop(0, c); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(-100, -100, W + 200, H + 200);
+  }
+  for (const s of stars) {
+    const tw = 0.65 + 0.35 * Math.sin(TAU * s.k * p + s.ph);
+    ctx.globalAlpha = s.a * tw;
+    ctx.fillStyle = s.warm ? HOT : '#e9ecff';
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, TAU); ctx.fill();
+    if (s.r > 2) {                                  // жарқын жұлдызға жұмсақ гало
+      ctx.globalAlpha = s.a * tw * 0.25;
+      ctx.beginPath(); ctx.arc(s.x, s.y, s.r * 4, 0, TAU); ctx.fill();
+    }
+  }
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+
+// ---------- Жер ----------
+function drawEarth(p, ox, oy) {
+  const {cx, cy, R} = EARTH;
+  const rot = p * SECTOR;
+  ctx.save(); ctx.translate(ox, oy);
+
+  // атмосфера сыртқы жарығы
+  const atm = ctx.createRadialGradient(cx, cy, R * 0.96, cx, cy, R + 170);
+  atm.addColorStop(0, 'rgba(255,120,20,0.55)');
+  atm.addColorStop(0.35, 'rgba(255,90,10,0.18)');
+  atm.addColorStop(1, 'rgba(255,60,0,0)');
+  ctx.fillStyle = atm; ctx.beginPath(); ctx.arc(cx, cy, R + 170, 0, TAU); ctx.fill();
+
+  // планета денесі
+  const body = ctx.createRadialGradient(cx - 200, cy - R * 0.9, 50, cx, cy, R);
+  body.addColorStop(0, '#2a1410'); body.addColorStop(0.5, '#120a12'); body.addColorStop(1, '#06050a');
+  ctx.fillStyle = body; ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fill();
+
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R - 1, 0, TAU); ctx.clip();
+
+  // ендік сызықтары
+  const grid = new Path2D();
+  for (let latD = -30; latD <= 80; latD += 10) {
+    const lat = latD * Math.PI / 180; let pen = false;
+    for (let i = 0; i <= 240; i++) {
+      const [x, y, z] = project(lat, -Math.PI + i * TAU / 240);
+      if (z > 0 && y < H + 50) { pen ? grid.lineTo(x, y) : grid.moveTo(x, y); pen = true; } else pen = false;
+    }
+  }
+  // бойлық сызықтары (айналады)
+  for (let k = 0; k < 24; k++) {
+    const lon = k * SECTOR + rot; let pen = false;
+    for (let i = 0; i <= 90; i++) {
+      const [x, y, z] = project((-40 + i * 130 / 90) * Math.PI / 180, lon);
+      if (z > 0 && y < H + 50) { pen ? grid.lineTo(x, y) : grid.moveTo(x, y); pen = true; } else pen = false;
+    }
+  }
+  ctx.globalAlpha = 0.33; glowStroke(grid, ORANGE, 1.6, 10); ctx.globalAlpha = 1;
+
+  // қала оттары
+  ctx.fillStyle = HOT;
+  for (let k = 0; k < 24; k++) for (const c of cityTemplate) {
+    const [x, y, z] = project(c.lat, c.lon + k * SECTOR + rot);
+    if (z <= 0.05 || y > H + 20 || y < 0) continue;
+    const tw = 0.75 + 0.25 * Math.sin(TAU * 2 * p + c.lon * 300 + k);
+    ctx.globalAlpha = c.a * Math.min(1, z * 3) * tw;
+    ctx.beginPath(); ctx.arc(x, y, c.r * (0.5 + z * 0.6), 0, TAU); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // жиекке қарай қараю (көлем)
+  const shade = ctx.createRadialGradient(cx - 120, cy - R * 0.55, R * 0.2, cx, cy, R);
+  shade.addColorStop(0, 'rgba(0,0,0,0)'); shade.addColorStop(0.75, 'rgba(0,0,0,0.15)'); shade.addColorStop(1, 'rgba(0,0,0,0.65)');
+  ctx.fillStyle = shade; ctx.fillRect(0, cy - R - 10, W, H);
+  ctx.restore();
+
+  // неон жиек
+  const rim = new Path2D(); rim.arc(cx, cy, R, Math.PI * 1.05, Math.PI * 1.95);
+  glowStroke(rim, ORANGE, 5, 40);
+  glowStroke(rim, '#ffd2a0', 1.6, 8);
+  ctx.restore();
+}
+
+// ---------- Спутник ----------
+function drawSatellite(p, ox, oy) {
+  const x = -320 + 1720 * p + ox;
+  const y = 1215 - 330 * p - 70 * Math.sin(Math.PI * p) + oy;
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(-0.28 + 0.35 * p); ctx.scale(1.0, 1.0);
+
+  const outline = new Path2D();
+  const panel = (sx) => {
+    const r = new Path2D(); r.rect(sx, -30, 140, 60); return r;
+  };
+  const pl = panel(-205), pr = panel(65);
+  const bodyP = new Path2D(); bodyP.roundRect(-48, -40, 96, 80, 12);
+  outline.addPath(pl); outline.addPath(pr); outline.addPath(bodyP);
+
+  ctx.fillStyle = '#0c0d18'; ctx.fill(pl); ctx.fill(pr); ctx.fill(bodyP);
+  // панель ұяшықтары
+  const cells = new Path2D();
+  for (const sx of [-205, 65]) {
+    for (let i = 1; i < 5; i++) { cells.moveTo(sx + i * 28, -30); cells.lineTo(sx + i * 28, 30); }
+    cells.moveTo(sx, 0); cells.lineTo(sx + 140, 0);
+  }
+  ctx.globalAlpha = 0.6; glowStroke(cells, ORANGE, 1.5, 6); ctx.globalAlpha = 1;
+  // байланыстырғыш
+  const arms = new Path2D(); arms.moveTo(-65, 0); arms.lineTo(-48, 0); arms.moveTo(48, 0); arms.lineTo(65, 0);
+  // антенна мен тарелка
+  const dish = new Path2D(); dish.moveTo(0, -40); dish.lineTo(0, -62);
+  dish.moveTo(-26, -62); dish.quadraticCurveTo(0, -92, 26, -62); dish.closePath();
+  dish.moveTo(20, 40); dish.lineTo(34, 78);
+  glowStroke(outline, ORANGE, 3.5, 22);
+  glowStroke(arms, ORANGE, 3, 12);
+  glowStroke(dish, ORANGE, 3, 14);
+  // жыпылықтайтын шам (циклге 6 рет)
+  const blink = Math.pow(Math.max(0, Math.sin(TAU * 6 * p)), 12);
+  ctx.fillStyle = '#fff3e0'; ctx.shadowColor = '#ffffff'; ctx.shadowBlur = 25 * blink;
+  ctx.globalAlpha = 0.25 + 0.75 * blink;
+  ctx.beginPath(); ctx.arc(34, 80, 6, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
+// ---------- Астронавт ----------
+function limb(path, a, b, c) { path.moveTo(a[0], a[1]); path.lineTo(b[0], b[1]); path.lineTo(c[0], c[1]); }
+const at = (o, len, ang) => [o[0] + len * Math.cos(ang), o[1] + len * Math.sin(ang)];
+
+function drawAstronaut(p, ox, oy) {
+  const s1 = Math.sin(TAU * p), c1 = Math.cos(TAU * p), s2 = Math.sin(2 * TAU * p);
+  const X = 540 + ox + 14 * s1, Y = 820 + oy + 26 * Math.sin(TAU * p + 0.9);
+  const rot = -0.18 + 0.07 * c1;
+
+  // байланыс арқаны (сол жақ жоғарыдан)
+  const bx = X - 70 * Math.cos(rot) , by = Y - 40;
+  const teth = new Path2D();
+  teth.moveTo(bx, by);
+  teth.bezierCurveTo(bx - 180, by - 60 + 40 * s1, -60, 520 + 50 * c1, -120, 260 + 30 * s1);
+  glowStroke(teth, ORANGE, 3, 16);
+
+  ctx.save();
+  ctx.translate(X, Y); ctx.rotate(rot); ctx.scale(1.55, 1.55);
+
+  // буындар
+  const LS = [-60, -55], RS = [60, -55];
+  const LE = at(LS, 76, Math.PI * 0.86 + 0.10 * s1);
+  const LH = at(LE, 66, Math.PI * 1.17 + 0.14 * s1);
+  const RE = at(RS, 76, Math.PI * 0.10 - 0.09 * Math.sin(TAU * p + 1.2));
+  const RH = at(RE, 66, -Math.PI * 0.20 - 0.12 * Math.sin(TAU * p + 1.2));
+  const LHip = [-34, 78], RHip = [34, 78];
+  const LK = at(LHip, 84, Math.PI * 0.60 + 0.06 * s1);
+  const LF = at(LK, 82, Math.PI * 0.44 + 0.10 * s1);
+  const RK = at(RHip, 84, Math.PI * 0.34 - 0.07 * Math.sin(TAU * p + 2));
+  const RF = at(RK, 82, Math.PI * 0.62 - 0.12 * Math.sin(TAU * p + 2));
+
+  const arms = new Path2D(); limb(arms, LS, LE, LH); limb(arms, RS, RE, RH);
+  const legs = new Path2D(); limb(legs, LHip, LK, LF); limb(legs, RHip, RK, RF);
+  const pack = new Path2D(); pack.roundRect(-92, -102, 184, 196, 34);
+  const torso = new Path2D(); torso.roundRect(-70, -92, 140, 178, 44);
+  const helm = new Path2D(); helm.arc(0, -152, 80, 0, TAU);
+  const ends = new Path2D();
+  for (const h of [LH, RH]) { ends.moveTo(h[0] + 25, h[1]); ends.arc(h[0], h[1], 25, 0, TAU); }
+  for (const f of [LF, RF]) { ends.moveTo(f[0] + 31, f[1] + 6); ends.ellipse(f[0], f[1] + 6, 31, 26, 0, 0, TAU); }
+
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // 1) неон сұлба (бәрі бір контурға бірігеді)
+  ctx.save();
+  ctx.shadowColor = ORANGE; ctx.shadowBlur = 34;
+  ctx.fillStyle = ORANGE; ctx.strokeStyle = ORANGE;
+  ctx.lineWidth = 46 + 10; ctx.stroke(arms);
+  ctx.lineWidth = 56 + 10; ctx.stroke(legs);
+  ctx.lineWidth = 10; for (const sh of [pack, torso, helm, ends]) { ctx.stroke(sh); ctx.fill(sh); }
+  ctx.restore();
+
+  // 2) скафандр денесі (Жерден түскен жылы жарық)
+  const suit = ctx.createLinearGradient(0, -240, 0, 260);
+  suit.addColorStop(0, '#171a2c'); suit.addColorStop(0.6, '#1d1622'); suit.addColorStop(1, '#3a1d0c');
+  ctx.fillStyle = suit; ctx.strokeStyle = suit;
+  for (const sh of [pack, torso, helm, ends]) ctx.fill(sh);
+  ctx.lineWidth = 46; ctx.stroke(arms);
+  ctx.lineWidth = 56; ctx.stroke(legs);
+  ctx.fill(torso); ctx.fill(helm); ctx.fill(ends);
+
+  // 3) детальдар
+  const det = new Path2D();
+  det.moveTo(52, -84); // мойын сақинасы
+  det.ellipse(0, -84, 52, 12, 0, 0, TAU);
+  det.moveTo(-70, 30); det.lineTo(70, 30);             // белдік
+  for (const j of [LE, RE, LK, RK]) { det.moveTo(j[0] + 14, j[1]); det.arc(j[0], j[1], 14, 0, TAU); }
+  ctx.globalAlpha = 0.75; glowStroke(det, ORANGE, 2.4, 10); ctx.globalAlpha = 1;
+  // кеуде пульті
+  const panel = new Path2D(); panel.roundRect(-34, -40, 68, 46, 10);
+  ctx.fillStyle = '#0a0b14'; ctx.fill(panel); glowStroke(panel, ORANGE, 2.4, 10);
+  const lights = [[-18, -18, s2 > 0], [0, -18, Math.sin(TAU * 3 * p) > 0], [18, -18, true]];
+  for (const [lx, ly, on] of lights) {
+    ctx.fillStyle = on ? HOT : '#4a2a14'; ctx.shadowColor = HOT; ctx.shadowBlur = on ? 14 : 0;
+    ctx.beginPath(); ctx.arc(lx, ly, 5, 0, TAU); ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+
+  // визор
+  const visor = new Path2D(); visor.ellipse(10, -150, 56, 44, -0.1, 0, TAU);
+  const vg = ctx.createLinearGradient(0, -196, 20, -104);
+  vg.addColorStop(0, '#05060c'); vg.addColorStop(0.55, '#2a1206'); vg.addColorStop(0.85, DEEP); vg.addColorStop(1, HOT);
+  ctx.fillStyle = vg; ctx.fill(visor);
+  glowStroke(visor, ORANGE, 3, 16);
+  ctx.save(); ctx.clip(visor);
+  // визордағы Жер шағылысы
+  const refl = new Path2D(); refl.arc(10, 40, 175, Math.PI * 1.28, Math.PI * 1.72);
+  ctx.globalAlpha = 0.9; glowStroke(refl, HOT, 2.5, 10);
+  // жұлдыз шағылысы жылжиды
+  ctx.globalAlpha = 0.55 + 0.25 * s1; ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(-14 + 6 * s1, -168, 3, 0, TAU); ctx.fill();
+  ctx.restore(); ctx.globalAlpha = 1;
+  // әйнек жалтылы
+  const hl = new Path2D(); hl.arc(0, -152, 66, Math.PI * 1.12, Math.PI * 1.42);
+  ctx.globalAlpha = 0.55; glowStroke(hl, '#ffe8d0', 4, 6); ctx.globalAlpha = 1;
+
+  ctx.restore();
+}
+
+function drawNear(p, ox, oy) {
+  for (const d of dust) {
+    const x = d.x + ox * 1.4 + d.amp * Math.sin(TAU * p + d.ph);
+    const y = d.y + oy * 1.4 + d.amp * 0.6 * Math.cos(TAU * p + d.ph);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, d.r * 3);
+    g.addColorStop(0, `rgba(255,170,90,${d.a})`); g.addColorStop(1, 'rgba(255,120,40,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, d.r * 3, 0, TAU); ctx.fill();
+  }
+  // виньетка
+  const v = ctx.createRadialGradient(W / 2, H * 0.45, H * 0.3, W / 2, H * 0.5, H * 0.78);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.7)');
+  ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+}
+
+function render(t) {
+  const p = ((t % LOOP) + LOOP) % LOOP / LOOP;       // 0..1, 6 секунд сайын қайталанады
+  // камераның жұмсақ тербелісі — параллакс үшін
+  const cx = Math.sin(TAU * p), cy = Math.sin(TAU * p * 2 + 0.6) * 0.5 + Math.cos(TAU * p) * 0.5;
+  ctx.clearRect(0, 0, W, H);
+  drawFar(p, cx * 8, cy * 6);            // 1-қабат: алыс
+  drawEarth(p, cx * 24, cy * 16);        // 2-қабат: орта
+  drawSatellite(p, cx * 24, cy * 16);
+  drawAstronaut(p, cx * 52, cy * 34);    // 3-қабат: жақын
+  drawNear(p, cx * 52, cy * 34);
+}
+window.__render = render;
+
+const fixed = new URLSearchParams(location.search).get('t');
+if (fixed !== null) render(parseFloat(fixed));
+else {
+  const t0 = performance.now();
+  const loop = (now) => { render((now - t0) / 1000); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+}
+})();
+</script>
+</body>
+</html>
